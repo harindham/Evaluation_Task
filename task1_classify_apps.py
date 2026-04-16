@@ -7,6 +7,7 @@ Classifies apps from Google Play and App Store JSON files into a CSV with additi
 import json
 import csv
 import re
+import requests
 
 # --- Known general-purpose LLM app identifiers ---
 GENERAL_PURPOSE_IDS = {
@@ -28,7 +29,7 @@ GENERAL_PURPOSE_KEYWORDS_TITLE = [
 
 # Keywords strongly indicating companion/relational apps
 COMPANION_KEYWORDS = [
-    'ai boyfriend', 'ai girlfriend', 'virtual boyfriend', 'virtual girlfriend',
+    'boyfriend', 'girlfriend', 'virtual boyfriend', 'virtual girlfriend',
     'ai companion', 'ai friend', 'ai chat companion', 'roleplay',
     'ai lover', 'ai partner', 'ai soulmate', 'ai romance', 'fantasy boyfriend',
     'fantasy girlfriend', 'ai date', 'ai dating', 'romantic ai',
@@ -206,6 +207,35 @@ def classify_app_type(title, description, app_id, genre=''):
     return 'other'
 
 
+def check_web_app_live(url):
+    try:
+        r = requests.get(url, timeout=5)
+        html = r.text.lower()
+
+        # Strong indicators of actual app
+        if any(x in html for x in [
+            'login', 'sign in', 'sign up',
+            'chat', 'message', 'conversation',
+            'input type="text"', 'textarea',
+            'react-root', 'next.js'
+        ]):
+            return True
+
+        # Marketing signals
+        if any(x in html for x in [
+            'download on the app store',
+            'get it on google play',
+            'coming soon',
+            'landing page'
+        ]):
+            return False
+
+    except:
+        return False
+
+    return False
+
+
 def infer_web_info(title, description, developer_website, app_id):
     """Infer web accessibility from known platforms and app metadata."""
     title_lower = title.lower()
@@ -222,10 +252,17 @@ def infer_web_info(title, description, developer_website, app_id):
     # Most mobile-only apps are not web accessible
     # Apps that mention "web", "browser", "website" access in description
     web_accessible = False
-    if re.search(r'(available on |access (via|through|on) )?(the )?web', desc_lower):
-        web_accessible = True
-    if re.search(r'(visit|try|use) (us )?(at |on )?(our )?(website|web app)', desc_lower):
-        web_accessible = True
+
+    # Added HTML web scrapping layer for stronger validation.
+    if web_url:
+        web_accessible = check_web_app_live(web_url)
+
+
+    # Explicit signals that it is NOT web accessible (mobile-first / marketing-only)
+    if re.search(r'(only available on (android|ios|mobile))', desc_lower):
+        web_accessible = False
+    if re.search(r'(mobile app only|app only experience)', desc_lower):
+        web_accessible = False    
 
     return {
         'web_accessible': web_accessible,
